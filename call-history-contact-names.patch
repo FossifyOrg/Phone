@@ -1,0 +1,42 @@
+diff --git a/app/src/main/kotlin/org/fossify/phone/helpers/RecentsHelper.kt b/app/src/main/kotlin/org/fossify/phone/helpers/RecentsHelper.kt
+index 7ea6ceec..4e21bb4f 100644
+--- a/app/src/main/kotlin/org/fossify/phone/helpers/RecentsHelper.kt
++++ b/app/src/main/kotlin/org/fossify/phone/helpers/RecentsHelper.kt
+@@ -199,22 +199,23 @@ class RecentsHelper(private val context: Context) {
+                     if (contactsNumbersMap.containsKey(number)) {
+                         name = contactsNumbersMap[number]!!
+                     } else {
+-                        val normalizedNumber = number.normalizePhoneNumber()
+-                        if (normalizedNumber!!.length >= COMPARABLE_PHONE_NUMBER_LENGTH) {
+-                            name = contacts.filter { it.phoneNumbers.isNotEmpty() }.firstOrNull { contact ->
+-                                val curNumber = contact.phoneNumbers.first().normalizedNumber
+-                                if (curNumber.length >= COMPARABLE_PHONE_NUMBER_LENGTH) {
+-                                    if (curNumber.substring(curNumber.length - COMPARABLE_PHONE_NUMBER_LENGTH) == normalizedNumber.substring(
+-                                            normalizedNumber.length - COMPARABLE_PHONE_NUMBER_LENGTH
+-                                        )
+-                                    ) {
+-                                        contactsNumbersMap[number] = contact.getNameToDisplay()
+-                                        return@firstOrNull true
+-                                    }
++                        val normalizedNumber = number.normalizePhoneNumber() ?: number
++                        val matchedContact = contacts.firstOrNull { contact ->
++                            contact.phoneNumbers.any { phoneNumber ->
++                                val curNumber = phoneNumber.normalizedNumber
++                                if (curNumber.length >= COMPARABLE_PHONE_NUMBER_LENGTH && normalizedNumber.length >= COMPARABLE_PHONE_NUMBER_LENGTH) {
++                                    curNumber.substring(curNumber.length - COMPARABLE_PHONE_NUMBER_LENGTH) == normalizedNumber.substring(
++                                        normalizedNumber.length - COMPARABLE_PHONE_NUMBER_LENGTH
++                                    )
++                                } else {
++                                    PhoneNumberUtils.compare(curNumber, normalizedNumber)
+                                 }
+-                                false
+-                            }?.name ?: number
++                            }
+                         }
++
++                        name = matchedContact?.getNameToDisplay()
++                            ?: SimpleContactsHelper(context).getNameFromPhoneNumber(number)
++                        contactsNumbersMap[number] = name
+                     }
+                 }
+ 
