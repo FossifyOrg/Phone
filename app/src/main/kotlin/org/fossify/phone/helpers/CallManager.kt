@@ -111,8 +111,14 @@ class CallManager {
 
         fun getCallAudioRoute() = AudioRoute.fromRoute(getCallAudioState()?.route)
 
+        fun isMuted(): Boolean = getCallAudioState()?.isMuted == true
+
         fun setAudioRoute(newRoute: Int) {
             inCallService?.setAudioRoute(newRoute)
+        }
+
+        fun setMuted(muted: Boolean) {
+            inCallService?.setMuted(muted)
         }
 
         private fun updateState() {

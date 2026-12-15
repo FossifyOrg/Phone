@@ -460,5 +460,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <receiver
+            android:name=".receivers.AudioRouteControlReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.fossify.phone.action.SET_AUDIO_ROUTE" />
+                <action android:name="org.fossify.phone.action.SET_MUTE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>
