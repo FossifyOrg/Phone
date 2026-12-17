@@ -317,7 +317,10 @@ class RecentCallsAdapter(
     }
 
     private fun findContactByCall(recentCall: RecentCall): Contact? {
-        return (activity as MainActivity).cachedContacts.find { it.name == recentCall.name && it.doesHavePhoneNumber(recentCall.phoneNumber) }
+        return (activity as MainActivity).cachedContacts.find { contact ->
+            (contact.getNameToDisplay() == recentCall.name || contact.name == recentCall.name) &&
+                contact.doesHavePhoneNumber(recentCall.phoneNumber)
+        }
     }
 
     private fun launchContactDetailsIntent(contact: Contact?) {

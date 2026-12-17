@@ -9,6 +9,7 @@ import android.provider.CallLog.Calls.PRESENTATION_UNKNOWN
 import android.telephony.PhoneNumberUtils
 import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.*
+import org.fossify.commons.models.PhoneNumber
 import org.fossify.commons.models.contacts.Contact
 import org.fossify.phone.R
 import org.fossify.phone.activities.SimpleActivity
@@ -20,6 +21,52 @@ class RecentsHelper(private val context: Context) {
     companion object {
         private const val COMPARABLE_PHONE_NUMBER_LENGTH = 9
         const val QUERY_LIMIT = 100
+
+        internal fun buildContactPhoneIndex(contacts: List<Contact>): ContactPhoneIndex {
+            val byRawValue = HashMap<String, Pair<Contact, PhoneNumber>>()
+            val byNormalized = HashMap<String, Pair<Contact, PhoneNumber>>()
+            val bySuffix = HashMap<String, Pair<Contact, PhoneNumber>>()
+
+            for (contact in contacts) {
+                for (phoneNumber in contact.phoneNumbers) {
+                    val entry = contact to phoneNumber
+                    if (phoneNumber.value.isNotEmpty()) {
+                        byRawValue.putIfAbsent(phoneNumber.value, entry)
+                    }
+                    val normalized = phoneNumber.normalizedNumber
+                        .ifBlank { phoneNumber.value }
+                        .normalizePhoneNumber()
+                        .orEmpty()
+                    if (normalized.isEmpty()) {
+                        continue
+                    }
+                    byNormalized.putIfAbsent(normalized, entry)
+                    if (normalized.length >= COMPARABLE_PHONE_NUMBER_LENGTH) {
+                        bySuffix.putIfAbsent(normalized.takeLast(COMPARABLE_PHONE_NUMBER_LENGTH), entry)
+                    }
+                }
+            }
+
+            return ContactPhoneIndex(byRawValue, byNormalized, bySuffix)
+        }
+    }
+
+    internal class ContactPhoneIndex(
+        private val byRawValue: Map<String, Pair<Contact, PhoneNumber>>,
+        private val byNormalized: Map<String, Pair<Contact, PhoneNumber>>,
+        private val bySuffix: Map<String, Pair<Contact, PhoneNumber>>,
+    ) {
+        fun find(rawNumber: String): Pair<Contact, PhoneNumber>? {
+            if (rawNumber.isBlank()) {
+                return null
+            }
+
+            val normalized = rawNumber.normalizePhoneNumber().orEmpty()
+            return byRawValue[rawNumber]
+                ?: normalized.takeIf { it.isNotEmpty() }?.let { byNormalized[it] }
+                ?: normalized.takeIf { it.length >= COMPARABLE_PHONE_NUMBER_LENGTH }
+                    ?.let { bySuffix[it.takeLast(COMPARABLE_PHONE_NUMBER_LENGTH)] }
+        }
     }
 
     private val contentUri = Calls.CONTENT_URI
@@ -132,7 +179,7 @@ class RecentsHelper(private val context: Context) {
     ): List<RecentCall> {
         val recentCalls = mutableListOf<RecentCall>()
         var previousStartTS = 0L
-        val contactsNumbersMap = HashMap<String, String>()
+        val contactPhoneIndex = buildContactPhoneIndex(contacts)
         val contactPhotosMap = HashMap<String, String>()
 
         val projection = arrayOf(
@@ -164,15 +211,6 @@ class RecentsHelper(private val context: Context) {
             context.contentResolver.query(contentUri, projection, selection, selectionParams, sortOrder)
         }
 
-        val contactsWithMultipleNumbers = contacts.filter { it.phoneNumbers.size > 1 }
-        val numbersToContactIDMap = HashMap<String, Int>()
-        contactsWithMultipleNumbers.forEach { contact ->
-            contact.phoneNumbers.forEach { phoneNumber ->
-                numbersToContactIDMap[phoneNumber.value] = contact.contactId
-                numbersToContactIDMap[phoneNumber.normalizedNumber] = contact.contactId
-            }
-        }
-
         cursor?.use {
             if (!cursor.moveToFirst()) {
                 return@use
@@ -190,32 +228,19 @@ class RecentsHelper(private val context: Context) {
                     isUnknownNumber = true
                 }
 
+                val matchedContactPair = if (!isUnknownNumber && !number.isNullOrEmpty()) {
+                    contactPhoneIndex.find(number)
+                } else {
+                    null
+                }
+
                 var name = cursor.getStringValueOrNull(Calls.CACHED_NAME)
                 if (name.isNullOrEmpty() || name == "-1") {
                     name = number.orEmpty()
                 }
 
                 if (name == number && !isUnknownNumber) {
-                    if (contactsNumbersMap.containsKey(number)) {
-                        name = contactsNumbersMap[number]!!
-                    } else {
-                        val normalizedNumber = number.normalizePhoneNumber()
-                        if (normalizedNumber!!.length >= COMPARABLE_PHONE_NUMBER_LENGTH) {
-                            name = contacts.filter { it.phoneNumbers.isNotEmpty() }.firstOrNull { contact ->
-                                val curNumber = contact.phoneNumbers.first().normalizedNumber
-                                if (curNumber.length >= COMPARABLE_PHONE_NUMBER_LENGTH) {
-                                    if (curNumber.substring(curNumber.length - COMPARABLE_PHONE_NUMBER_LENGTH) == normalizedNumber.substring(
-                                            normalizedNumber.length - COMPARABLE_PHONE_NUMBER_LENGTH
-                                        )
-                                    ) {
-                                        contactsNumbersMap[number] = contact.getNameToDisplay()
-                                        return@firstOrNull true
-                                    }
-                                }
-                                false
-                            }?.name ?: number
-                        }
-                    }
+                    name = matchedContactPair?.first?.getNameToDisplay() ?: number
                 }
 
                 if (name.isEmpty() || name == "-1") {
@@ -223,15 +248,11 @@ class RecentsHelper(private val context: Context) {
                 }
 
                 var photoUri = cursor.getStringValue(Calls.CACHED_PHOTO_URI) ?: ""
-                if (photoUri.isEmpty() && !number.isNullOrEmpty()) {
-                    if (contactPhotosMap.containsKey(number)) {
-                        photoUri = contactPhotosMap[number]!!
-                    } else {
-                        val contact = contacts.firstOrNull { it.doesHavePhoneNumber(number) }
-                        if (contact != null) {
-                            photoUri = contact.photoUri
-                            contactPhotosMap[number] = contact.photoUri
-                        }
+                if (photoUri.isEmpty() && !isUnknownNumber && !number.isNullOrEmpty()) {
+                    photoUri = contactPhotosMap.getOrPut(number) {
+                        matchedContactPair?.first?.photoUri
+                            ?: contacts.firstOrNull { it.doesHavePhoneNumber(number) }?.photoUri
+                            ?: ""
                     }
                 }
 
@@ -249,14 +270,10 @@ class RecentsHelper(private val context: Context) {
                 var specificNumber = ""
                 var specificType = ""
 
-                val contactIdWithMultipleNumbers = numbersToContactIDMap[number]
-                if (contactIdWithMultipleNumbers != null) {
-                    val specificPhoneNumber =
-                        contacts.firstOrNull { it.contactId == contactIdWithMultipleNumbers }?.phoneNumbers?.firstOrNull { it.value == number }
-                    if (specificPhoneNumber != null) {
-                        specificNumber = specificPhoneNumber.value
-                        specificType = context.getPhoneNumberTypeText(specificPhoneNumber.type, specificPhoneNumber.label)
-                    }
+                if (matchedContactPair != null && matchedContactPair.first.phoneNumbers.size > 1) {
+                    val specificPhoneNumber = matchedContactPair.second
+                    specificNumber = specificPhoneNumber.value
+                    specificType = context.getPhoneNumberTypeText(specificPhoneNumber.type, specificPhoneNumber.label)
                 }
 
                 recentCalls.add(

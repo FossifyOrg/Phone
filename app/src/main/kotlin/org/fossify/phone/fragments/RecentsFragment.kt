@@ -256,11 +256,11 @@ class RecentsFragment(
     private fun updateNamesIfEmpty(calls: List<RecentCall>, contacts: List<Contact>, privateContacts: List<Contact>): List<RecentCall> {
         if (calls.isEmpty()) return mutableListOf()
 
-        val contactsWithNumbers = contacts.filter { it.phoneNumbers.isNotEmpty() }
+        val contactPhoneIndex = RecentsHelper.buildContactPhoneIndex(contacts)
         return calls.map { call ->
             if (call.phoneNumber == call.name) {
                 val privateContact = privateContacts.firstOrNull { it.doesContainPhoneNumber(call.phoneNumber) }
-                val contact = contactsWithNumbers.firstOrNull { it.phoneNumbers.first().normalizedNumber == call.phoneNumber }
+                val contact = contactPhoneIndex.find(call.phoneNumber)?.first
 
                 when {
                     privateContact != null -> withUpdatedName(call = call, name = privateContact.getNameToDisplay())
@@ -300,6 +300,9 @@ class RecentsFragment(
     }
 
     private fun findContactByCall(recentCall: RecentCall): Contact? {
-        return (activity as MainActivity).cachedContacts.find { it.name == recentCall.name && it.doesHavePhoneNumber(recentCall.phoneNumber) }
+        return (activity as MainActivity).cachedContacts.find { contact ->
+            (contact.getNameToDisplay() == recentCall.name || contact.name == recentCall.name) &&
+                contact.doesHavePhoneNumber(recentCall.phoneNumber)
+        }
     }
 }
