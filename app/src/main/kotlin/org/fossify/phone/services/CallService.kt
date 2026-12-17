@@ -24,7 +24,13 @@ class CallService : InCallService() {
         override fun onStateChanged(call: Call, state: Int) {
             super.onStateChanged(call, state)
             if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) {
-                callNotificationManager.cancelNotification()
+                val hasRemainingCall = CallManager.getPhoneState() != NoCall
+                    && CallNotificationManager.isCallActiveOrRinging(CallManager.getState())
+                if (hasRemainingCall) {
+                    callNotificationManager.setupNotification()
+                } else {
+                    callNotificationManager.cancelNotification()
+                }
             } else {
                 callNotificationManager.setupNotification()
             }

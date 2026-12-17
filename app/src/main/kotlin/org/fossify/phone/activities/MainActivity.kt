@@ -11,9 +11,11 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.provider.Settings
+import android.telecom.Call
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.TextViewCompat
 import androidx.viewpager.widget.ViewPager
 import com.google.android.material.snackbar.Snackbar
 import me.grantland.widget.AutofitHelper
@@ -40,9 +42,13 @@ import org.fossify.phone.fragments.ContactsFragment
 import org.fossify.phone.fragments.FavoritesFragment
 import org.fossify.phone.fragments.MyViewPagerFragment
 import org.fossify.phone.fragments.RecentsFragment
+import org.fossify.phone.helpers.CallManager
+import org.fossify.phone.helpers.CallManagerListener
+import org.fossify.phone.helpers.CallNotificationManager
 import org.fossify.phone.helpers.OPEN_DIAL_PAD_AT_LAUNCH
 import org.fossify.phone.helpers.RecentsHelper
 import org.fossify.phone.helpers.tabsList
+import org.fossify.phone.models.AudioRoute
 import org.fossify.phone.models.Events
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -58,6 +64,20 @@ class MainActivity : SimpleActivity() {
     private var storedFontSize = 0
     private var storedStartNameWithSurname = false
     var cachedContacts = ArrayList<Contact>()
+
+    private val callManagerListener = object : CallManagerListener {
+        override fun onStateChanged() {
+            runOnUiThread { updateOngoingCallBanner() }
+        }
+
+        override fun onAudioStateChanged(audioState: AudioRoute) {
+            // Audio route changes do not affect the ongoing-call banner.
+        }
+
+        override fun onPrimaryCallChanged(call: Call) {
+            runOnUiThread { updateOngoingCallBanner() }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,6 +124,13 @@ class MainActivity : SimpleActivity() {
 
         setupTabs()
         Contact.sorting = config.sorting
+        binding.ongoingCallBanner.setOnClickListener {
+            if (CallNotificationManager.isCallActiveOrRinging(CallManager.getState())) {
+                startActivity(CallActivity.getStartIntent(this))
+            } else {
+                updateOngoingCallBanner()
+            }
+        }
     }
 
     override fun onResume() {
@@ -121,6 +148,8 @@ class MainActivity : SimpleActivity() {
 
         updateTextColors(binding.mainHolder)
         setupTabColors()
+        CallManager.addListener(callManagerListener)
+        updateOngoingCallBanner()
 
         getAllFragments().forEach {
             it?.setupColors(getProperTextColor(), getProperPrimaryColor(), getProperPrimaryColor())
@@ -152,6 +181,7 @@ class MainActivity : SimpleActivity() {
 
     override fun onPause() {
         super.onPause()
+        CallManager.removeListener(callManagerListener)
         storedShowTabs = config.showTabs
         storedStartNameWithSurname = config.startNameWithSurname
         config.lastUsedViewPagerPage = binding.viewPager.currentItem
@@ -631,6 +661,33 @@ class MainActivity : SimpleActivity() {
                 cachedContacts.addAll(contacts)
             } catch (ignored: Exception) {
             }
+        }
+    }
+
+    private fun updateOngoingCallBanner() {
+        if (isDestroyed || isFinishing) {
+            return
+        }
+
+        val callState = CallManager.getState()
+        val hasActiveCall = CallNotificationManager.isCallActiveOrRinging(callState)
+        binding.ongoingCallBanner.beVisibleIf(hasActiveCall)
+        if (!hasActiveCall) {
+            return
+        }
+
+        val bannerColor = getProperPrimaryColor()
+        val contrastColor = bannerColor.getContrastColor()
+        binding.ongoingCallBanner.apply {
+            setBackgroundColor(bannerColor)
+            setTextColor(contrastColor)
+            TextViewCompat.setCompoundDrawableTintList(this, contrastColor.getColorStateList())
+            val labelRes = if (callState == Call.STATE_RINGING) {
+                R.string.is_calling
+            } else {
+                R.string.ongoing_call
+            }
+            text = getString(labelRes)
         }
     }
 
