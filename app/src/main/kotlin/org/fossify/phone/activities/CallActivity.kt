@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.PhoneAccount
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -54,6 +55,7 @@ class CallActivity : SimpleActivity() {
     private var isSpeakerOn = false
     private var isMicrophoneOff = false
     private var isCallEnded = false
+    private var isPhoneAccountPickerShown = false
     private var callContact: CallContact? = null
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var screenOnWakeLock: PowerManager.WakeLock? = null
@@ -652,19 +654,19 @@ class CallActivity : SimpleActivity() {
 
     private fun updateCallState(call: Call) {
         val state = call.getStateCompat()
+        if (state != Call.STATE_SELECT_PHONE_ACCOUNT) {
+            isPhoneAccountPickerShown = false
+        }
+
         when (state) {
             Call.STATE_RINGING -> callRinging()
             Call.STATE_ACTIVE -> callStarted()
             Call.STATE_DISCONNECTED -> endCall()
             Call.STATE_CONNECTING, Call.STATE_DIALING -> initOutgoingCallUI()
-            Call.STATE_SELECT_PHONE_ACCOUNT -> showPhoneAccountPicker()
+            Call.STATE_SELECT_PHONE_ACCOUNT -> showPhoneAccountPicker(call)
         }
 
-        val statusTextId = when (state) {
-            Call.STATE_RINGING -> R.string.is_calling
-            Call.STATE_CONNECTING, Call.STATE_DIALING -> R.string.dialing
-            else -> 0
-        }
+        val statusTextId = getCallStatusTextId(state)
 
         binding.apply {
             if (statusTextId != 0) {
@@ -674,6 +676,14 @@ class CallActivity : SimpleActivity() {
             callManage.beVisibleIf(!isCallEnded && call.hasCapability(Call.Details.CAPABILITY_MANAGE_CONFERENCE))
             setActionButtonEnabled(callSwap, enabled = !isCallEnded && state == Call.STATE_ACTIVE)
             setActionButtonEnabled(callMerge, enabled = !isCallEnded && state == Call.STATE_ACTIVE)
+        }
+    }
+
+    private fun getCallStatusTextId(state: Int): Int {
+        return when (state) {
+            Call.STATE_RINGING -> R.string.is_calling
+            Call.STATE_CONNECTING, Call.STATE_DIALING -> R.string.dialing
+            else -> 0
         }
     }
 
@@ -749,10 +759,30 @@ class CallActivity : SimpleActivity() {
         callDurationHandler.post(updateCallDurationTask)
     }
 
-    private fun showPhoneAccountPicker() {
-        if (callContact != null) {
-            getHandleToUse(intent, callContact!!.number) { handle ->
-                CallManager.getPrimaryCall()?.phoneAccountSelected(handle, false)
+    private fun showPhoneAccountPicker(call: Call) {
+        if (isPhoneAccountPickerShown) {
+            return
+        }
+
+        isPhoneAccountPickerShown = true
+        val callHandle = call.details?.handle
+        val phoneNumber = if (callHandle?.scheme == PhoneAccount.SCHEME_TEL) {
+            callHandle.schemeSpecificPart.orEmpty()
+        } else {
+            callContact?.number.orEmpty()
+        }
+
+        getHandleToUse(
+            intent = null,
+            phoneNumber = phoneNumber,
+            onCancel = {
+                call.disconnect()
+            }
+        ) { handle ->
+            if (handle != null) {
+                call.phoneAccountSelected(handle, false)
+            } else {
+                call.disconnect()
             }
         }
     }
@@ -811,6 +841,7 @@ class CallActivity : SimpleActivity() {
         }
 
         override fun onPrimaryCallChanged(call: Call) {
+            isPhoneAccountPickerShown = false
             callDurationHandler.removeCallbacks(updateCallDurationTask)
             updateCallContactInfo(call)
             updateState()

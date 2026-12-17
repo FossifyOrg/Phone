@@ -100,31 +100,35 @@ fun SimpleActivity.getHandleToUse(
     intent: Intent?,
     phoneNumber: String,
     forceSimSelector: Boolean = false,
+    onCancel: () -> Unit = {},
     callback: (handle: PhoneAccountHandle?) -> Unit
 ) {
-    handlePermission(PERMISSION_READ_PHONE_STATE) {
-        if (it) {
+    handlePermission(PERMISSION_READ_PHONE_STATE) { granted ->
+        if (granted) {
             val defaultHandle =
                 telecomManager.getDefaultOutgoingPhoneAccount(PhoneAccount.SCHEME_TEL)
             when {
-                forceSimSelector -> showSelectSimDialog(phoneNumber, callback)
+                forceSimSelector -> showSelectSimDialog(phoneNumber, onCancel, callback)
                 intent?.hasExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE) == true -> {
                     callback(intent.getParcelableExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE)!!)
                 }
 
-                config.getCustomSIM(phoneNumber) != null -> {
+                phoneNumber.isNotEmpty() && config.getCustomSIM(phoneNumber) != null -> {
                     callback(config.getCustomSIM(phoneNumber))
                 }
 
                 defaultHandle != null -> callback(defaultHandle)
-                else -> showSelectSimDialog(phoneNumber, callback)
+                else -> showSelectSimDialog(phoneNumber, onCancel, callback)
             }
+        } else {
+            onCancel()
         }
     }
 }
 
 fun SimpleActivity.showSelectSimDialog(
     phoneNumber: String,
+    onCancel: () -> Unit = {},
     callback: (handle: PhoneAccountHandle?) -> Unit
 ) = SelectSIMDialog(
     activity = this,
@@ -133,7 +137,8 @@ fun SimpleActivity.showSelectSimDialog(
         if (this is DialerActivity) {
             finish()
         }
-    }
+    },
+    onCancel = onCancel
 ) { handle ->
     callback(handle)
 }
