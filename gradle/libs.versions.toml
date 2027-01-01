@@ -9,7 +9,7 @@ detektCompose = "0.4.28"
 #Eventbus
 eventbus = "3.3.1"
 #Fossify
-commons = "7.1.4"
+commons = "7.2.0"
 #Gradle
 gradlePlugins-agp = "9.4.1"
 #Other
